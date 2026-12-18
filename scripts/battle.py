@@ -23,9 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from cell_arena.play import BattleArena, lineup, load_agent  # noqa: E402
+from cell_arena.play import BattleArena, lineup, load_agent
 
 
 def play_headless(arena: BattleArena) -> dict[str, dict[str, float]]:
@@ -34,7 +34,11 @@ def play_headless(arena: BattleArena) -> dict[str, dict[str, float]]:
     while not arena.done:
         arena.step()
         size_sum += np.where(arena.state.cells.alive, arena.state.cells.size, 0.0)
-    winner = arena.status.removeprefix("WINNER ") if arena.status.startswith("WINNER") else None
+    winner = next(
+        (arena.status.removeprefix(prefix) for prefix in ("WINNER ", "LAST SURVIVOR ")
+         if arena.status.startswith(prefix)),
+        None,
+    )
     return {
         r["name"]: {"rank": r["rank"], "win": float(r["name"] == winner), "final_size": r["size"] if r["alive"] else 0.0,
                     "avg_size": size_sum[arena.names.index(r["name"])] / max(arena.t, 1), "deaths": r["deaths"],
@@ -51,15 +55,21 @@ def print_results(arena: BattleArena) -> None:
         print(f"{r['rank']:>4}  {r['name']:<24} {r['size']:>8.1f}  {status:<14} {r['deaths']:>6} {r['act_ms_max']:>10.2f}")
 
 
-def run_games(specs: list[str], games: int, max_steps: int | None, respawn: bool) -> None:
-    """시드 0 ~ games-1 로 여러 판, 참가자별 평균 성적표."""
+def run_games(
+    specs: list[str], games: int, max_steps: int | None, respawn: bool, *, seed_start: int = 0
+) -> None:
+    """seed_start부터 연속된 시드로 여러 판을 진행하고 참가자별 평균을 낸다."""
     table: dict[str, list[dict[str, float]]] = defaultdict(list)
-    for seed in range(games):
+    for game in range(games):
+        seed = seed_start + game
         arena = BattleArena([load_agent(s) for s in specs], seed=seed, max_steps=max_steps, respawn=respawn)
         for name, row in play_headless(arena).items():
             table[name].append(row)
-        print(f"  판 {seed + 1}/{games}: {arena.status} (step {arena.t})", flush=True)
-    print(f"\n{games}판 성적표 ({'전원 리스폰' if respawn else '탈락제'}, 시간 상한 {max_steps})")
+        print(f"  판 {game + 1}/{games}: {arena.status} (step {arena.t})", flush=True)
+    print(
+        f"\n{games}판 성적표 ({'전원 리스폰' if respawn else '탈락제'}, 시간 상한 {max_steps}, "
+        f"시드 {seed_start}~{seed_start + games - 1})"
+    )
     print(f"{'name':<24} {'avg rank':>8} {'wins':>5} {'avg size':>9} {'final size':>10} {'deaths':>7}")
     means = {name: {k: float(np.mean([r[k] for r in rows])) for k in rows[0]} for name, rows in table.items()}
     for name, m in sorted(means.items(), key=lambda kv: kv[1]["rank"]):
@@ -146,7 +156,7 @@ def main() -> None:
     parser.add_argument("--focus", default=None, help="패널에 보여줄 참가자 이름 (기본: 첫 참가자)")
     parser.add_argument("--respawn", action="store_true", help="죽으면 시야 밖에서 리스폰 (기본: 탈락제)")
     parser.add_argument("--max-steps", type=int, default=None, help="시간 상한 (기본 무한)")
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=0, help="월드·상대 정책 시드 (여러 판은 이 값부터 1씩 증가)")
     parser.add_argument("--fps", type=int, default=20)
     args = parser.parse_args()
 
@@ -155,7 +165,7 @@ def main() -> None:
     if args.respawn and max_steps is None and not args.render:
         max_steps = 3000  # 전원 리스폰 + 무한 시간이면 아무도 4000 에 못 가는 판이 끝나지 않는다
     if args.games > 1:
-        run_games(specs, args.games, max_steps, args.respawn)
+        run_games(specs, args.games, max_steps, args.respawn, seed_start=args.seed)
         return
 
     if args.record is not None and not args.render:

@@ -23,8 +23,11 @@ class RandomWalkBot(Agent):
 
     def __init__(self, turn_prob: float = 0.05, seed: int | None = None) -> None:
         self.turn_prob = turn_prob
-        self.rng = np.random.default_rng(seed)
+        self.reseed(seed)
         self.move = np.zeros(0, dtype=np.int64)
+
+    def reseed(self, seed: int | None) -> None:
+        self.rng = np.random.default_rng(seed)
 
     # 3) 에피소드 시작 — 새로 시작한 배치 원소는 방향을 새로 뽑는다
     def reset(self, done: np.ndarray) -> None:

@@ -5,7 +5,7 @@
   env 가 상대마다 그 에이전트의 ObsSpec 으로 관측을 만들어 주고, 호스트에서 상대의 act 를 배치로 호출한다.
 - 관측은 state / image 모두 (에이전트마다 자기 ObsSpec).
 - 에피소드 규칙은 NumpyTrainEnv 와 같다: 어떤 세포든 승리 크기 도달 → terminated, max_steps → truncated,
-  끝난 env 는 자동 리셋. 죽음은 종료가 아니다 — 학습 세포·상대 모두 시야 밖에서 즉시 리스폰.
+  끝난 env 는 자동 리셋. 기본값은 전원 리스폰이며, respawn=False는 학습자 사망·최후 생존도 종료.
 - 리셋용 초기 월드는 env 마다 한 벌씩 미리 만들어 두고(spare), 쓴 env 가 있는 스텝에만 새로 만든다.
 """
 
@@ -46,6 +46,7 @@ class JaxTrainEnv:
         max_steps: 에피소드 최대 길이. None 이면 무한
         seed: 난수 시드
         cfg: 게임 규칙
+        respawn: 사망한 세포 리스폰 여부. False면 학습자 사망·최후 생존도 종료
     """
 
     def __init__(
@@ -57,6 +58,8 @@ class JaxTrainEnv:
         max_steps: int | None = 1000,
         seed: int | None = None,
         cfg: ArenaConfig | None = None,
+        *,
+        respawn: bool = True,
     ) -> None:
         self._specs = [obs_spec] + [o.obs_spec for o in opponents]
         self.cfg = cfg or ArenaConfig()
@@ -65,6 +68,7 @@ class JaxTrainEnv:
         self.action_spec = action_spec
         self.opponents = list(opponents)
         self.max_steps = max_steps
+        self.respawn = respawn
         self.num_cells = 1 + len(self.opponents)
         self._key = jax.random.PRNGKey(seed if seed is not None else int(np.random.default_rng().integers(2**31)))
         self._reset_batch = jax.jit(jax.vmap(self._reset_one))
@@ -141,9 +145,12 @@ class JaxTrainEnv:
         key, k_world, k_resp = jax.random.split(state.key, 3)
         world, ev = world_step(state.world, k_world, direction, moving, dash, self.cfg)
         t = state.t + 1
-        world = respawn_cells(world, k_resp, ev["died"], self.cfg)  # 학습 세포 포함 모두 리스폰 (죽음은 종료 아님)
-
         terminated = jnp.any(ev["won"])  # 어떤 세포든 승리 크기 도달 → 게임 끝
+        if self.respawn:
+            world = respawn_cells(world, k_resp, ev["died"], self.cfg)
+        else:
+            alive = world.cells.alive
+            terminated = terminated | ~alive[0] | ((self.num_cells > 1) & (jnp.sum(alive) <= 1))
         truncated = (~terminated & (t >= self.max_steps)) if self.max_steps is not None else jnp.bool_(False)
         done = terminated | truncated
         final_obs = observe(world, 0, self._specs[0], self.cfg)
@@ -151,7 +158,7 @@ class JaxTrainEnv:
         next_world = jax.tree.map(lambda a, b: jnp.where(done, a, b), state.spare, world)
         new_state = EnvState(next_world, jnp.where(done, 0, t), key, state.spare)
         events = {k: v[0] for k, v in ev.items()} | {"t": t}
-        opp_reset = ev["died"] | done  # 상대 에이전트 기억 초기화 대상 (리스폰 또는 env 리셋)
+        opp_reset = (ev["died"] & self.respawn) | done
         return new_state, (self._observe_all(next_world), final_obs, events, terminated, truncated, opp_reset)
 
 

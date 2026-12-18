@@ -3,10 +3,10 @@
 NumpyArenaEngine B개를 파이썬 루프로 돌리므로 느리다.
 
 각 env = 학습 세포 1개(인덱스 0) + 상대 len(opponents)개.
-- 에피소드 종료는 두 가지뿐이고, 끝난 env 는 자동 리셋된다:
+- 끝난 env 는 자동 리셋된다:
   어떤 세포든 승리 크기 도달 → terminated / 경과 스텝 ≥ max_steps → truncated
-- 죽음은 에피소드를 끝내지 않는다: 학습 세포든 상대든 모든 시야 밖에서 초기 상태(크기 100, 정지)로 즉시 리스폰.
-  학습 세포의 사망은 events.died 로 알 수 있다
+- 기본 respawn=True 는 학습 세포·상대 모두 사망 직후 리스폰한다.
+- respawn=False 는 탈락제: 학습자 사망 또는 생존자 1명 이하도 terminated.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ class NumpyTrainEnv:
         max_steps: 에피소드 최대 길이. None 이면 무한
         seed: 난수 시드
         cfg: 게임 규칙
+        respawn: 사망한 세포 리스폰 여부. False면 학습자 사망·최후 생존도 종료
     """
 
     def __init__(
@@ -45,6 +46,8 @@ class NumpyTrainEnv:
         max_steps: int | None = 1000,
         seed: int | None = None,
         cfg: ArenaConfig | None = None,
+        *,
+        respawn: bool = True,
     ) -> None:
         self.cfg = cfg or ArenaConfig()
         self.num_envs = num_envs
@@ -52,6 +55,7 @@ class NumpyTrainEnv:
         self.action_spec = action_spec
         self.opponents = list(opponents)
         self.max_steps = max_steps
+        self.respawn = respawn
         self.num_cells = 1 + len(self.opponents)
         rng = np.random.default_rng(seed)
         self._engines = [
@@ -88,9 +92,13 @@ class NumpyTrainEnv:
             self._t[e] += 1
             event_rows.append({key: val[0] for key, val in ev.items()} | {"t": self._t[e]})
             terminated[e] = bool(ev["won"].any())  # 어떤 세포든 승리 크기 도달 → 게임 끝
-            for k in np.flatnonzero(ev["died"]):  # 학습 세포 포함 모두 시야 밖에서 초기 상태로 리스폰
-                engine.respawn(int(k))
-                respawned[e, k] = True
+            if self.respawn:
+                for k in np.flatnonzero(ev["died"]):
+                    engine.respawn(int(k))
+                    respawned[e, k] = True
+            else:
+                alive = engine.state.cells.alive
+                terminated[e] |= not alive[0] or (self.num_cells > 1 and alive.sum() <= 1)
 
         truncated = ~terminated & (self._t >= self.max_steps) if self.max_steps is not None else np.zeros(b, bool)
         done = terminated | truncated

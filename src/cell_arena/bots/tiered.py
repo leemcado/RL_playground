@@ -44,12 +44,17 @@ class TieredBot(Agent):
             self.greedy_frac = greedy_frac
         p = self.greedy_frac
         self.mode_cycle = mode_cycle
-        self.rng = np.random.default_rng(seed)
-        self.walker = RandomWalkBot(seed=None if seed is None else seed + 1)
-        self.greedy = GreedyBot(seed=None if seed is None else seed + 2)
+        self.walker = RandomWalkBot()
+        self.greedy = GreedyBot()
+        self.reseed(seed)
         self._leave_greedy = 1.0 / (p * mode_cycle) if 0.0 < p < 1.0 else 0.0  # 그리디 → 랜덤워크 확률/스텝
         self._enter_greedy = 1.0 / ((1.0 - p) * mode_cycle) if 0.0 < p < 1.0 else 0.0
         self.greedy_mode = np.zeros(0, dtype=bool)
+
+    def reseed(self, seed: int | None) -> None:
+        self.rng = np.random.default_rng(seed)
+        self.walker.reseed(None if seed is None else seed + 1)
+        self.greedy.reseed(None if seed is None else seed + 2)
 
     # 3) 에피소드 시작 — 모드를 정상 분포에서 새로 뽑는다
     def reset(self, done: np.ndarray) -> None:

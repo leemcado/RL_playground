@@ -45,6 +45,10 @@ class BattleArena:
         respawn: bool | Sequence[bool] = False,
     ) -> None:
         self.agents = list(agents)
+        if seed is not None:
+            streams = np.random.SeedSequence(seed).spawn(len(self.agents))
+            for agent, stream in zip(self.agents, streams):
+                agent.reseed(int(stream.generate_state(1, dtype=np.uint64)[0]))
         self.cfg = cfg or ArenaConfig()
         self.max_steps = max_steps
         self.respawn = np.broadcast_to(np.asarray(respawn, dtype=bool), (len(self.agents),)).copy()

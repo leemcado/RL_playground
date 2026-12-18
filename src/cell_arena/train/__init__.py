@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from cell_arena.train.config import Config, load_config
 
 if TYPE_CHECKING:
@@ -22,6 +24,8 @@ def make_env(cfg: Config, agent: Agent, backend: str = "auto", verbose: bool = T
 
     Args:
         cfg: opponents (봇 이름 또는 에이전트 파일 경로 목록), num_envs, max_steps (null = 무한), seed
+            opponent_device는 학생 상대 모델의 장치 (생략하면 cpu)
+        respawn은 전원 리스폰 여부 (생략하면 True, False면 탈락제)
         agent: 학습할 에이전트 (obs_spec / action_spec 을 읽는다)
         backend: "auto" (JAX 를 쓸 수 있으면 JAX, 아니면 NumPy) / "jax" / "numpy"
         verbose: 만든 env 요약 한 줄 출력
@@ -31,16 +35,21 @@ def make_env(cfg: Config, agent: Agent, backend: str = "auto", verbose: bool = T
 
     Raises:
         ValueError: 설정 키가 없거나 형식이 틀림
+        TypeError: seed 또는 respawn의 타입이 틀림
     """
     from cell_arena.hardware import jax_status
     from cell_arena.play.loader import load_agent
 
     _check(cfg)
-    opponents = [load_agent(spec) for spec in cfg.opponents]
-    kwargs = dict(
-        num_envs=cfg.num_envs, obs_spec=agent.obs_spec, action_spec=agent.action_spec,
-        opponents=opponents, max_steps=cfg.max_steps, seed=cfg.seed,
-    )
+    opponents = [load_agent(spec, device=cfg.get("opponent_device", "cpu")) for spec in cfg.opponents]
+    streams = np.random.SeedSequence(cfg.seed).spawn(len(opponents))
+    for opponent, stream in zip(opponents, streams, strict=True):
+        opponent.reseed(int(stream.generate_state(1, dtype=np.uint64)[0]))
+    kwargs = {
+        "num_envs": cfg.num_envs, "obs_spec": agent.obs_spec, "action_spec": agent.action_spec,
+        "opponents": opponents, "max_steps": cfg.max_steps, "seed": cfg.seed,
+        "respawn": cfg.get("respawn", True),
+    }
     jax_ok, jax_info = jax_status() if backend in ("auto", "jax") else (False, "")
     if backend == "jax" and not jax_ok:
         raise RuntimeError(f"JAX 를 쓸 수 없다: {jax_info}")
@@ -71,4 +80,6 @@ def _check(cfg: Config) -> None:
     if cfg.max_steps is not None and (not isinstance(cfg.max_steps, int) or cfg.max_steps < 1):
         raise ValueError(f"max_steps 는 1 이상 정수 또는 null: {cfg.max_steps}")
     if not isinstance(cfg.seed, int):
-        raise ValueError(f"seed 는 정수: {cfg.seed}")
+        raise TypeError(f"seed 는 정수: {cfg.seed}")
+    if "respawn" in cfg and not isinstance(cfg.respawn, bool):
+        raise TypeError(f"respawn 은 bool: {cfg.respawn!r}")

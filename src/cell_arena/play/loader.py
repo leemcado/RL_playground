@@ -2,8 +2,10 @@
 
 지정 형식:
 - ``bronze``               봇 이름 → cell_arena 패키지에 내장된 봇 (cell_arena/bots/bronze.py)
-- ``<경로>.py``            에이전트 파일 (현재 폴더 기준, 없으면 인스트럭터 레포 기준). 파일 안에 Agent 하위 클래스가 하나여야 한다
-- ``<경로>.py@<가중치>``   학생 에이전트의 가중치 파일을 직접 지정 (기본은 클래스의 ``weights``, 에이전트 파일 폴더 기준)
+- ``<경로>.py``            에이전트 파일 (현재 폴더 기준, 없으면 인스트럭터 레포 기준).
+  파일 안에 Agent 하위 클래스가 하나여야 한다.
+- ``<경로>.py@<가중치>``   학생 에이전트의 가중치 파일을 직접 지정.
+  기본은 클래스의 ``weights``이며 에이전트 파일 폴더 기준이다.
 
 학생 에이전트(StudentAgent)는 가중치 파일로 만든다 (``StudentAgent.load``). 봇은 인자 없이 만든다.
 에이전트 파일은 같은 폴더의 다른 파일을 import 할 수 있고, 파일끼리 같은 이름의 보조 파일이 있어도 섞이지 않는다.
@@ -31,8 +33,8 @@ BOTS_DIR = Path(__file__).resolve().parents[1] / "bots"
 LINEUPS_FILE = REPO_ROOT / "configs" / "lineups.yaml"
 
 
-def load_agent(spec: str) -> Agent:
-    """지정 문자열로 참가자를 만든다.
+def load_agent(spec: str, *, device: str | None = "cpu") -> Agent:
+    """지정 문자열로 참가자를 만든다. 학생 모델은 지정한 device에 불러온다.
 
     Raises:
         ValueError: 파일·가중치 없음, 또는 파일 안의 Agent 하위 클래스가 하나가 아님
@@ -54,7 +56,7 @@ def load_agent(spec: str) -> Agent:
         raise ValueError(f"{path}: 학생 에이전트는 가중치 파일이 필요하다 (클래스의 weights 또는 '{spec}@가중치')")
     if not w.exists():
         raise ValueError(f"{cls.name}: 가중치 파일이 없다: {w}")
-    return cls.load(w)
+    return cls.load(w, device=device)
 
 
 def lineup(name: str) -> list[str]:
@@ -75,7 +77,10 @@ def agent_class(path: Path) -> type[Agent]:
     module = _load_file(path)
     found = [
         v for v in vars(module).values()
-        if isinstance(v, type) and issubclass(v, Agent) and v.__module__ == module.__name__ and not inspect.isabstract(v)
+        if isinstance(v, type)
+        and issubclass(v, Agent)
+        and v.__module__ == module.__name__
+        and not inspect.isabstract(v)
     ]
     if len(found) != 1:
         names = [c.__name__ for c in found]

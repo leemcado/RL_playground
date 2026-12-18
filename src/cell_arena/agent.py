@@ -33,6 +33,9 @@ class Agent(ABC):
     obs_spec: ObsSpec = ObsSpec()
     action_spec: ActionSpec = ActionSpec()
 
+    def reseed(self, seed: int | None) -> None:
+        """정책의 난수를 초기화한다. 난수를 쓰는 정책이 구현하며 결정론적 정책은 그대로 둔다."""
+
     def reset(self, done: np.ndarray) -> None:
         """done (B,) 인 배치 원소의 기억(프레임 스택·RNN 등)을 지운다. 에피소드 시작·리스폰 때 호출된다."""
 

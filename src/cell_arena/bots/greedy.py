@@ -36,8 +36,11 @@ class GreedyBot(Agent):
         self.flee_gap = flee_gap
         self.dash_gap = dash_gap
         self.black_gap = black_gap
-        self.rng = np.random.default_rng(seed)
+        self.reseed(seed)
         self.heading = np.zeros(0)
+
+    def reseed(self, seed: int | None) -> None:
+        self.rng = np.random.default_rng(seed)
 
     # 3) 에피소드 시작 — 새로 시작한 배치 원소는 배회 방향을 새로 뽑는다
     def reset(self, done: np.ndarray) -> None:
